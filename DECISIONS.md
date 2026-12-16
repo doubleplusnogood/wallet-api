@@ -37,7 +37,7 @@ node_modules/@nestjs/cli/node_modules/minimatch
   node_modules/@nestjs/cli
 ```
 
-Decided to change nothing, reasons:
+Decided to keep all versions as they are, reasons:
 
 1. @graphql-tools/utils 12.0.1, high. "npm audit fix" does not help. Prototype pollution in mergeIncrementalResult, fixed in 12.0.2. But Apollo Server 5.5.3 requires <12.0.2, and Apollo Server 6 is under two weeks old, @nestjs/apollo does not support it yet. Neither Apollo Server nor NestJS calls the function.
 Decision: keep current version.

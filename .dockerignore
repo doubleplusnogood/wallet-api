@@ -1,0 +1,13 @@
+# Exclude everything that is not needed to build image
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!nest-cli.json
+!prisma.config.ts
+!prisma
+!src
+
+# image generates its own
+src/generated

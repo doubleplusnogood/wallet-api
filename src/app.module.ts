@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { GraphQLModule } from '@nestjs/graphql';
 import { AppResolver } from './app.resolver.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { HealthController } from './health/health.controller.js';
 
 @Module({
   imports: [
@@ -16,5 +17,6 @@ import { PrismaModule } from './prisma/prisma.module.js';
     PrismaModule,
   ],
   providers: [AppResolver],
+  controllers: [HealthController],
 })
 export class AppModule {}

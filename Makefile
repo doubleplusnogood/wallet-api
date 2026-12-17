@@ -19,7 +19,7 @@ docker.down: .env
 # Usage:
 #	make docker.up [( [background=no]
 #	                | background=yes [log=(no|yes)] )]
-docker.up: .env docker.down
+docker.up: .env
 	docker compose up --build $(if $(filter yes,$(background)),-d --wait,)
 ifeq ($(background),yes)
 ifeq ($(log),yes)

@@ -1,48 +1,26 @@
-###############################
-# Common defaults/definitions #
-###############################
+# Generate .env file if missing
+.env: | .env.example
+	command -v openssl >/dev/null || { echo "openssl is required to generate POSTGRES_PASSWORD in .env" >&2; exit 1; }
+	sed "s/POSTGRES_PASSWORD_PLACEHOLDER/$$(openssl rand -hex 16)/" .env.example > .env
 
-# Checks two given strings for equality.
-eq = $(if $(or $(1),$(2)),$(and $(findstring $(1),$(2)),\
-                                $(findstring $(2),$(1))),1)
-
-
-
-
-###########
-# Aliases #
-###########
-
+# Aliases
 down: docker.down
-
-
 up: docker.up
-
-
-
-
-###################
-# Docker commands #
-###################
 
 # Stop Docker Compose environment and remove all related containers.
 #
 # Usage:
 #	make docker.down
-
-docker.down:
-	-docker compose down --rmi=local -v
-
+docker.down: .env
+	docker compose down --rmi=local --remove-orphans -v
 
 # Run Docker Compose environment.
 #
 # Usage:
 #	make docker.up [( [background=no]
 #	                | background=yes [log=(no|yes)] )]
-
-docker.up: docker.down
-	docker compose up --build \
-		$(if $(call eq,$(background),yes),-d,--abort-on-container-exit)
+docker.up: .env docker.down
+	docker compose up --build $(if $(filter yes,$(background)),-d --wait,)
 ifeq ($(background),yes)
 ifeq ($(log),yes)
 	docker compose logs -f
@@ -50,11 +28,6 @@ endif
 endif
 
 
-
-
-##################
-# .PHONY section #
-##################
-
+# .PHONY section
 .PHONY: down up \
         docker.down docker.up

@@ -7,6 +7,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor() {
     super({
       adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+      ...(process.env.PRISMA_LOG_SQL === 'true' && { log: ['query'] }),
     });
   }
 

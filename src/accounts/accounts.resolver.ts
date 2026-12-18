@@ -21,4 +21,13 @@ export class AccountsResolver {
   ): Promise<GQLTransaction> {
     return this.accountsService.withdraw(accountId, amount);
   }
+
+  @Mutation(() => GQLTransaction)
+  transfer(
+    @Args('accountFromId', { type: () => Int }) accountFromId: number,
+    @Args('accountToId', { type: () => Int }) accountToId: number,
+    @Args('amount') amount: string,
+  ): Promise<GQLTransaction> {
+    return this.accountsService.transfer(accountFromId, accountToId, amount);
+  }
 }

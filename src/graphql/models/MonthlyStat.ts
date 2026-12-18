@@ -1,7 +1,7 @@
 import { ObjectType, Field, Int } from '@nestjs/graphql';
 
 @ObjectType('MonthlyStat')
-export class MonthlyStatModel {
+export class GQLMonthlyStat {
   @Field()
   month!: string;
 

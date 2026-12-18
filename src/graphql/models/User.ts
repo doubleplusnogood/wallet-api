@@ -1,15 +1,15 @@
 import { ObjectType, Field } from '@nestjs/graphql';
-import { MonthlyStatModel } from './MonthlyStat.js';
-import { AccountModel } from './Account.js';
+import { GQLMonthlyStat } from './MonthlyStat.js';
+import { GQLAccount } from './Account.js';
 
 @ObjectType('User')
-export class UserModel {
+export class GQLUser {
   @Field()
   name!: string;
 
-  @Field(() => [AccountModel])
-  accounts!: AccountModel[];
+  @Field(() => [GQLAccount])
+  accounts!: GQLAccount[];
 
-  @Field(() => [MonthlyStatModel])
-  monthlyStats!: MonthlyStatModel[];
+  @Field(() => [GQLMonthlyStat])
+  monthlyStats!: GQLMonthlyStat[];
 }

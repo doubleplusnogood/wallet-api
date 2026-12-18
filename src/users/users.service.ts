@@ -1,63 +1,43 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Account, Prisma } from '../generated/prisma/client.js';
-import { AccountModel } from '../graphql/models/Account.js';
+import { GQLAccount } from '../graphql/models/Account.js';
 import { money } from '../common/money.js';
+import { getAccountFunds } from '../common/getAccountFunds.js';
+import { GraphQLError } from 'graphql';
 
 type AccountWithTransactions = Prisma.AccountGetPayload<{
   include: { incoming: true; outgoing: true };
 }>;
 
-const sumTransactionAmounts = (transactions: { amount: Prisma.Decimal }[]) =>
-  transactions.reduce(
-    (prev, cur) => prev.plus(cur.amount),
-    new Prisma.Decimal(0),
-  );
-
-const getResponseAccountModel = (
-  account: AccountWithTransactions,
-): AccountModel => {
+const getGQLAccount = (account: AccountWithTransactions): GQLAccount => {
   const incomingCompleted = account.incoming.filter(
     (transaction) => transaction.status === 'COMPLETED',
   );
-  const incomingCompletedSum = sumTransactionAmounts(incomingCompleted);
-
   const outgoingCompleted = account.outgoing.filter(
     (transaction) => transaction.status === 'COMPLETED',
   );
-  const outgoingCompletedSum = sumTransactionAmounts(outgoingCompleted);
-  const balance = incomingCompletedSum.minus(outgoingCompletedSum);
 
-  const outgoingHeld = account.outgoing.filter(
-    (transaction) => transaction.status === 'HELD',
-  );
-  const outgoingParentsIds = account.outgoing
-    .filter((transaction) => transaction.parentId !== null)
-    .map((transaction) => transaction.parentId);
-  const outgoingParentIdsSet = new Set(outgoingParentsIds);
-  // Child transaction resolves its "HELD" parent, so outgoingParentIdsSet is
-  // list of resolved transactions. We need to exclude them from subtraction.
-  const unresolvedOutgoingHeld = outgoingHeld.filter(
-    (transaction) => !outgoingParentIdsSet.has(transaction.id),
-  );
-  const outgoingHeldSum = sumTransactionAmounts(unresolvedOutgoingHeld);
-  const available = balance.minus(outgoingHeldSum);
-
-  const incomingTransactions = incomingCompleted.map((transaction) => ({
+  const incomingMapped = incomingCompleted.map((transaction) => ({
     amount: money(transaction.amount),
     createdAt: transaction.createdAt,
   }));
-  const outgoingTransactions = outgoingCompleted.map((transaction) => ({
+  const outgoingMapped = outgoingCompleted.map((transaction) => ({
     amount: `-${money(transaction.amount)}`,
     createdAt: transaction.createdAt,
   }));
+
+  const { balance, available } = getAccountFunds(
+    account.incoming,
+    account.outgoing,
+  );
 
   return {
     currency: account.currency,
     balance: money(balance),
     available: money(available),
-    transactions: incomingTransactions
-      .concat(outgoingTransactions)
+    transactions: incomingMapped
+      .concat(outgoingMapped)
       .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
   };
 };
@@ -201,16 +181,19 @@ export class UsersService {
     }
 
     if (res.length > 1) {
-      throw new Error('Ambiguous name, 2 or more users found');
+      throw new GraphQLError(
+        `Ambiguous name "${name}": 2 or more users found`,
+        {
+          extensions: { code: 'AMBIGUOUS_NAME' },
+        },
+      );
     }
 
     const user = res[0];
 
     const result = {
       name: user.name,
-      accounts: user.accounts.map((account) =>
-        getResponseAccountModel(account),
-      ),
+      accounts: user.accounts.map((account) => getGQLAccount(account)),
       monthlyStats: getResponseMonthlyStatModel(user),
     };
 

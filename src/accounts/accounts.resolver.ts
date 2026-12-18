@@ -1,16 +1,24 @@
 import { Args, Int, Mutation, Resolver } from '@nestjs/graphql';
 import { AccountsService } from './accounts.service.js';
-import { TransactionModel } from '../graphql/models/Transaction.js';
+import { GQLTransaction } from '../graphql/models/Transaction.js';
 
 @Resolver()
 export class AccountsResolver {
   constructor(private readonly accountsService: AccountsService) {}
 
-  @Mutation(() => TransactionModel)
+  @Mutation(() => GQLTransaction)
   deposit(
     @Args('accountId', { type: () => Int }) accountId: number,
     @Args('amount') amount: string,
-  ): Promise<TransactionModel> {
+  ): Promise<GQLTransaction> {
     return this.accountsService.deposit(accountId, amount);
+  }
+
+  @Mutation(() => GQLTransaction)
+  withdraw(
+    @Args('accountId', { type: () => Int }) accountId: number,
+    @Args('amount') amount: string,
+  ): Promise<GQLTransaction> {
+    return this.accountsService.withdraw(accountId, amount);
   }
 }

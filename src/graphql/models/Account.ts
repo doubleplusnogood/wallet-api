@@ -1,8 +1,8 @@
 import { Field, ObjectType } from '@nestjs/graphql';
-import { AccountTransactionModel } from './AccountTransaction.js';
+import { GQLAccountTransaction } from './AccountTransaction.js';
 
 @ObjectType('Account')
-export class AccountModel {
+export class GQLAccount {
   @Field()
   currency!: string;
 
@@ -12,6 +12,6 @@ export class AccountModel {
   @Field()
   available!: string;
 
-  @Field(() => [AccountTransactionModel])
-  transactions!: AccountTransactionModel[];
+  @Field(() => [GQLAccountTransaction])
+  transactions!: GQLAccountTransaction[];
 }

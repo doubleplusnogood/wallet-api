@@ -1,7 +1,7 @@
 import { ObjectType, Field, Int } from '@nestjs/graphql';
 
 @ObjectType('Transaction')
-export class TransactionModel {
+export class GQLTransaction {
   @Field(() => Int)
   id!: number;
 

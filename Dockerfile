@@ -1,6 +1,9 @@
 ## Stage 1 - builds dist directory, requires dev dependencies
 FROM node:24-trixie-slim AS build
 
+# Disable Prisma telemetry and version check
+ENV CHECKPOINT_DISABLE=1
+
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -9,10 +12,14 @@ COPY package.json package-lock.json ./
 # changes to schema.prisma do not rerun this step
 RUN npm ci --ignore-scripts
 
+# Build prisma before copying src, so that src edits
+# do not trigger prisma rebuild.
+COPY tsconfig.json prisma.config.ts ./
+COPY prisma ./prisma
+RUN npm exec prisma generate
+
 # applying .dockerignore rules
 COPY . .
-
-RUN npm exec prisma generate
 
 RUN npm run build
 

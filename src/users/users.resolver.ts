@@ -1,5 +1,5 @@
 import { Args, Query, Resolver } from '@nestjs/graphql';
-import { UserModel } from './models/User.js';
+import { UserModel } from '../graphql/models/User.js';
 import { UsersService } from './users.service.js';
 
 @Resolver()

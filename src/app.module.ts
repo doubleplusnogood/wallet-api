@@ -6,6 +6,7 @@ import { AppResolver } from './app.resolver.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { HealthController } from './health/health.controller.js';
 import { UsersModule } from './users/users.module.js';
+import { AccountsModule } from './accounts/accounts.module.js';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { UsersModule } from './users/users.module.js';
     }),
     PrismaModule,
     UsersModule,
+    AccountsModule,
   ],
   providers: [AppResolver],
   controllers: [HealthController],

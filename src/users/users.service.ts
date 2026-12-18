@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Account, Prisma } from '../generated/prisma/client.js';
-import { AccountModel } from './models/Account.js';
+import { AccountModel } from '../graphql/models/Account.js';
 
 type AccountWithTransactions = Prisma.AccountGetPayload<{
   include: { incoming: true; outgoing: true };

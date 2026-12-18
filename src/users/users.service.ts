@@ -2,12 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Account, Prisma } from '../generated/prisma/client.js';
 import { AccountModel } from '../graphql/models/Account.js';
+import { money } from '../common/money.js';
 
 type AccountWithTransactions = Prisma.AccountGetPayload<{
   include: { incoming: true; outgoing: true };
 }>;
-
-const money = (v: Prisma.Decimal) => v.toFixed(2);
 
 const sumTransactionAmounts = (transactions: { amount: Prisma.Decimal }[]) =>
   transactions.reduce(

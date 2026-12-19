@@ -104,11 +104,42 @@ So we need to update `*_id_seq` sequences, I added additional `setval` migration
 
 ## Balance and available
 
-Chosen: _not decided yet_
+Chosen:
+* `balance` is sum of all COMPLETED incoming transaction amounts minus sum of all COMPLETED outgoing transaction amounts
+* `available` is `balance` minus sum of all unresolved HELD outgoing transaction amounts. "Unresolved" means that HELD transaction does not have child transaction which resolves it. "Child" relation is expressed by child transaction having `parent_id` field pointing to parent. Assumption: first child of any HELD transaction resolves it fully.
 
-<!-- OWNER: which transactions count towards balance and towards available
-(statuses, holds, parent_id), with an example from the data -->
+Examples from `prisma/migrations/20261201132417_data/migration.sql`:
+* Transaction 4 is HELD and Transaction 5 resolves it with COMPLETED:
+```
+  (4, 101, 801, 45.67, 'HELD', NULL, '2026-01-05 18:00:00+00'),
+  (5, 101, 801, 45.67, 'COMPLETED', 4, '2026-01-06 03:00:00+00'),
+```
 
+* Transaction 23 is HELD and Transaction 24 resolves it with COMPLETED:
+```
+  (23, 101, 801, 80.00, 'HELD', NULL, '2026-03-06 10:00:00+00'),
+  (24, 101, 801, 64.50, 'COMPLETED', 23, '2026-03-07 10:00:00+00'),
+```
+Assumption: even though 64.50 is less than 80, we still count HELD transaction as resolved, just with lower amount.
+
+* Transaction 25 is HELD and Transaction 26 resolves it with FAILED. So transaction 25 is resolved, but money do not leave account 101.
+```
+  (25, 101, 801, 25.00, 'HELD', NULL, '2026-03-08 10:00:00+00'),
+  (26, 101, 801, 25.00, 'FAILED', 25, '2026-03-09 10:00:00+00'),
+```
+
+* Transaction 32 is HELD, no other transaction has 32 as parent_id, so it is unresolved. We subtract it from account 102 `available` value, but it does not affect account 101 `balance` and `available`.
+```
+  (32, 102, 101, 200.00, 'HELD', NULL, '2026-04-01 12:00:00+00'),
+```
+
+* Transaction 8 is from account 101 to account 801 and has 3 child transactions expressing partial refunds. In this case each refund is treated as ordinary incoming transaction to account 101.
+```
+  (8, 101, 801, 199.99, 'COMPLETED', NULL, '2026-01-20 14:00:00+00'),
+  (9, 801, 101, 50.00, 'COMPLETED', 8, '2026-01-25 11:00:00+00'),
+  (13, 801, 101, 49.99, 'COMPLETED', 8, '2026-02-03 11:00:00+00'),
+  (21, 801, 101, 100.00, 'COMPLETED', 8, '2026-03-01 01:00:00+03'),
+```
 
 ## Monthly stats
 

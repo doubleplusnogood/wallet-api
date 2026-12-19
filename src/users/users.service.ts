@@ -42,11 +42,21 @@ const getGQLAccount = (account: AccountWithTransactions): GQLAccount => {
   };
 };
 
-const dateFormatter = new Intl.DateTimeFormat('en', {
-  timeZone: 'UTC',
-  year: 'numeric',
-  month: '2-digit',
-});
+const getDateFormatter = () => {
+  const timeZone = process.env.APP_TIMEZONE || 'UTC';
+  try {
+    return new Intl.DateTimeFormat('en', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+    });
+  } catch (err) {
+    throw new Error(`Invalid APP_TIMEZONE value: "${timeZone}"`, {
+      cause: err,
+    });
+  }
+};
+const dateFormatter = getDateFormatter();
 
 const dateYYYYMM = (d: Date) => {
   const parts = dateFormatter.formatToParts(d);

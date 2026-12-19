@@ -143,12 +143,16 @@ Assumption: even though 64.50 is less than 80, we still count HELD transaction a
 
 ## Monthly stats
 
-Chosen: _not decided yet_
+Chosen:
+* Months are cut in `APP_TIMEZONE` provided via env var, `UTC` by default. More flexible alternative is `timezone` argument in `monthlyStats` field.
 
-<!-- OWNER: how months are cut (time zone), what counts as income and
-expense (own-account transfers, refunds, chargebacks), and what you do about
-accounts in different currencies -->
+* `monthlyStats` are split by currency, `currency` field is added. We don't have currency exchange rates history to combine accounts with different currency in `monthlyStats.income`.
 
+* Income for user is sum of amounts of all incoming COMPLETED transactions to all of this user's accounts (split by currency), excluding transactions made between user's own accounts. Refunds or chargebacks are treated as regular income.
+
+* Expense for user is sum of amounts of all outgoing COMPLETED transactions from all of this user's accounts (split by currency), excluding transactions made between user's own accounts. If such COMPLETED transaction is refunded later, it still counts as regular expense. Refund can arrive next month and it should not affect historical stats of previous months. Same for chargebacks.
+
+* `count` is number of transactions counted as income or expense, so transactions made between user's own accounts are excluded
 
 ## Mutations and concurrency
 

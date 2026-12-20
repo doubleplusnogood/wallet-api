@@ -173,19 +173,28 @@ transactions) -->
 
 ## Database initialization
 
-Chosen: _not decided yet_
-
-<!-- OWNER: how and where migrations run, what happens when two replicas
-start at the same time, and how you would make them run exactly once -->
-
+Chosen:
+* Separate "migrate" service runs `prisma migrate deploy`, if it sees that migrations are already in `_prisma_migrations` table, it skips them.
+* "app" replicas wait for "migrate" service `service_completed_successfully` condition and start only after that.
+* If 2 app replicas start at the same time, they just connect to DB and start serving, app replicas don't do migrations.
 
 ## Dockerfile
 
-Chosen: _not decided yet_
+Chosen:
+* `node:24` to pin Node 24 version (matches @types/node 24 in package.json and has LTS until April 2028)
+* `trixie-slim` to pin Debian stable release (Alpine uses musl instead of glibc, it has lower support type according to https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)
+* Stage 1 builds `dist` directory and needs dev dependencies for it
+* Stage 2 installs only prod dependencies and takes `dist` from Stage 1
+* Stage 1 image is 891 MB, Stage 2 image 419 MB - final image includes only what prod build actually needs
+* "migrate" service uses Stage 1 image because it needs prisma CLI from dev dependencies
 
-<!-- OWNER: what ends up in the final image and why; its size and start
-time -->
+## docker-compose
 
+Chosen:
+* postgres:19 version is kept as latest stable release
+* `nginx:1.30-alpine` to pin latest stable release
+* healthcheck is added to app, nginx starts on app service_healthy condition
+* `make up background=yes` takes under 20 seconds on my PC with warm build cache
 
 ## Template conventions
 

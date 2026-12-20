@@ -23,7 +23,11 @@ model Account {
   outgoing Transaction[] @relation("from")
   incoming Transaction[] @relation("to")
 
+  balance  Decimal       @db.Decimal(18, 2) @default(0)
+  held     Decimal       @db.Decimal(18, 2) @default(0)
+
   @@map("accounts")
+  @@index([userId])
 }
 
 model Transaction {
@@ -40,6 +44,9 @@ model Transaction {
   children      Transaction[]     @relation("parent")
 
   @@map("transactions")
+  @@index([accountFromId])
+  @@index([accountToId])
+  @@index([parentId])
 }
 
 enum TransactionStatus {

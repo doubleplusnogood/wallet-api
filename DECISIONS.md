@@ -156,11 +156,13 @@ Chosen:
 
 ## Mutations and concurrency
 
-Chosen: _not decided yet_
-
-<!-- OWNER: what stops two concurrent withdrawals or transfers from
-overdrawing an account when the app runs in two replicas -->
-
+Chosen:
+* `available` value is checked before withdrawing money from any account
+* `balance` and `held` columns added to `accounts` table, with migration to fill their values for existing data. Needed to avoid reading all existing account's transactions when calculating available funds.
+* Indexes added for `accountFromId`, `accountToId` and `parentId` to make this migration run faster at scale
+* `deposit`, `withdraw` and `transfer` mutations update `balance` value in DB
+* All 3 mutations use DB transactions and put FOR NO KEY UPDATE locks, this handles concurrent updates from any number of replicas
+* Deadlocks in `transfer` mutation avoided by locking lower id first
 
 ## Nested data in GraphQL
 

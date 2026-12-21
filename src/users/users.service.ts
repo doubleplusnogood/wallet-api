@@ -5,23 +5,29 @@ import { GQLAccount } from '../graphql/models/Account.js';
 import { money } from '../common/money.js';
 import { GraphQLError } from 'graphql';
 
-type AccountWithTransactions = Prisma.AccountGetPayload<{
-  include: { incoming: true; outgoing: true };
-}>;
+interface AccountWithTransactions {
+  id: number;
+  currency: string;
+  balance: Prisma.Decimal;
+  held: Prisma.Decimal;
+  outgoing: {
+    accountToId: number | null;
+    createdAt: Date;
+    amount: Prisma.Decimal;
+  }[];
+  incoming: {
+    accountFromId: number | null;
+    createdAt: Date;
+    amount: Prisma.Decimal;
+  }[];
+}
 
 const getGQLAccount = (account: AccountWithTransactions): GQLAccount => {
-  const incomingCompleted = account.incoming.filter(
-    (transaction) => transaction.status === 'COMPLETED',
-  );
-  const outgoingCompleted = account.outgoing.filter(
-    (transaction) => transaction.status === 'COMPLETED',
-  );
-
-  const incomingMapped = incomingCompleted.map((transaction) => ({
+  const incomingMapped = account.incoming.map((transaction) => ({
     amount: money(transaction.amount),
     createdAt: transaction.createdAt,
   }));
-  const outgoingMapped = outgoingCompleted.map((transaction) => ({
+  const outgoingMapped = account.outgoing.map((transaction) => ({
     amount: `-${money(transaction.amount)}`,
     createdAt: transaction.createdAt,
   }));
@@ -72,18 +78,11 @@ interface MonthlyStat {
   count: number;
 }
 
-type UserWithAccounts = Prisma.UserGetPayload<{
-  include: {
-    accounts: {
-      include: {
-        incoming: true;
-        outgoing: true;
-      };
-    };
-  };
-}>;
+interface UserWithAccounts {
+  accounts: AccountWithTransactions[];
+}
 
-const getResponseMonthlyStatModel = (user: UserWithAccounts) => {
+const getGQLMonthlyStat = (user: UserWithAccounts) => {
   const accountIdsMap = new Map<Account['id'], Account['currency']>();
   user.accounts.forEach((account) => {
     accountIdsMap.set(account.id, account.currency);
@@ -91,63 +90,59 @@ const getResponseMonthlyStatModel = (user: UserWithAccounts) => {
 
   const monthlyStatsMap = new Map<string, MonthlyStat>();
   user.accounts.forEach((account) => {
-    account.incoming
-      .filter((transaction) => transaction.status === 'COMPLETED')
-      .forEach((transaction) => {
-        // transaction between user's own accounts, don't count as income
-        if (
-          transaction.accountFromId !== null &&
-          accountIdsMap.has(transaction.accountFromId)
-        ) {
-          return;
-        }
+    account.incoming.forEach((transaction) => {
+      // transaction between user's own accounts, don't count as income
+      if (
+        transaction.accountFromId !== null &&
+        accountIdsMap.has(transaction.accountFromId)
+      ) {
+        return;
+      }
 
-        const month = dateYYYYMM(transaction.createdAt);
-        const mapKey = `${month}|${account.currency}`;
+      const month = dateYYYYMM(transaction.createdAt);
+      const mapKey = `${month}|${account.currency}`;
 
-        if (!monthlyStatsMap.has(mapKey)) {
-          monthlyStatsMap.set(mapKey, {
-            month,
-            currency: account.currency,
-            income: new Prisma.Decimal(0),
-            expense: new Prisma.Decimal(0),
-            count: 0,
-          });
-        }
+      if (!monthlyStatsMap.has(mapKey)) {
+        monthlyStatsMap.set(mapKey, {
+          month,
+          currency: account.currency,
+          income: new Prisma.Decimal(0),
+          expense: new Prisma.Decimal(0),
+          count: 0,
+        });
+      }
 
-        const monthlyStat = monthlyStatsMap.get(mapKey)!;
-        monthlyStat.income = monthlyStat.income.plus(transaction.amount);
-        monthlyStat.count += 1;
-      });
+      const monthlyStat = monthlyStatsMap.get(mapKey)!;
+      monthlyStat.income = monthlyStat.income.plus(transaction.amount);
+      monthlyStat.count += 1;
+    });
 
-    account.outgoing
-      .filter((transaction) => transaction.status === 'COMPLETED')
-      .forEach((transaction) => {
-        // transaction between user's own accounts, don't count as expense
-        if (
-          transaction.accountToId !== null &&
-          accountIdsMap.has(transaction.accountToId)
-        ) {
-          return;
-        }
+    account.outgoing.forEach((transaction) => {
+      // transaction between user's own accounts, don't count as expense
+      if (
+        transaction.accountToId !== null &&
+        accountIdsMap.has(transaction.accountToId)
+      ) {
+        return;
+      }
 
-        const month = dateYYYYMM(transaction.createdAt);
-        const mapKey = `${month}|${account.currency}`;
+      const month = dateYYYYMM(transaction.createdAt);
+      const mapKey = `${month}|${account.currency}`;
 
-        if (!monthlyStatsMap.has(mapKey)) {
-          monthlyStatsMap.set(mapKey, {
-            month,
-            currency: account.currency,
-            income: new Prisma.Decimal(0),
-            expense: new Prisma.Decimal(0),
-            count: 0,
-          });
-        }
+      if (!monthlyStatsMap.has(mapKey)) {
+        monthlyStatsMap.set(mapKey, {
+          month,
+          currency: account.currency,
+          income: new Prisma.Decimal(0),
+          expense: new Prisma.Decimal(0),
+          count: 0,
+        });
+      }
 
-        const monthlyStat = monthlyStatsMap.get(mapKey)!;
-        monthlyStat.expense = monthlyStat.expense.plus(transaction.amount);
-        monthlyStat.count += 1;
-      });
+      const monthlyStat = monthlyStatsMap.get(mapKey)!;
+      monthlyStat.expense = monthlyStat.expense.plus(transaction.amount);
+      monthlyStat.count += 1;
+    });
   });
 
   const monthlyStatsArray = [...monthlyStatsMap.values()];
@@ -171,10 +166,21 @@ export class UsersService {
       where: { name },
       include: {
         accounts: {
-          include: {
-            outgoing: true,
-            incoming: true,
+          select: {
+            id: true,
+            currency: true,
+            balance: true,
+            held: true,
+            outgoing: {
+              where: { status: 'COMPLETED' },
+              select: { amount: true, createdAt: true, accountToId: true },
+            },
+            incoming: {
+              where: { status: 'COMPLETED' },
+              select: { amount: true, createdAt: true, accountFromId: true },
+            },
           },
+          orderBy: { id: 'asc' },
         },
       },
       take: 2,
@@ -198,7 +204,7 @@ export class UsersService {
     const result = {
       name: user.name,
       accounts: user.accounts.map((account) => getGQLAccount(account)),
-      monthlyStats: getResponseMonthlyStatModel(user),
+      monthlyStats: getGQLMonthlyStat(user),
     };
 
     return result;

@@ -208,15 +208,12 @@ Chosen:
 
 ## Template conventions
 
-Chosen: _not decided yet_
-
-<!-- OWNER: which conventions from .claude/skills you kept, changed or
-removed, and why -->
-
+Chosen: removed `CLAUDE.md`, `AGENTS.md` and `.claude/skills` to not spend time on them, because task forbids AI anyway.
 
 ## What I delegated
 
-Chosen: _not decided yet_
+Chosen: decided and wrote everything myself with google's help sometimes.
 
-<!-- OWNER: what you wrote or decided yourself, what you delegated to a
-tool, and how you checked the result -->
+## Not done
+
+* Unit, integration and e2e tests. I haven't done them mainly to save time, this test task already took several evenings. Real production-ready API should have them done and working.

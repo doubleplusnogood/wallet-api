@@ -3,7 +3,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { Account, Prisma } from '../generated/prisma/client.js';
 import { GQLAccount } from '../graphql/models/Account.js';
 import { money } from '../common/money.js';
-import { getAccountFunds } from '../common/getAccountFunds.js';
 import { GraphQLError } from 'graphql';
 
 type AccountWithTransactions = Prisma.AccountGetPayload<{
@@ -27,15 +26,10 @@ const getGQLAccount = (account: AccountWithTransactions): GQLAccount => {
     createdAt: transaction.createdAt,
   }));
 
-  const { balance, available } = getAccountFunds(
-    account.incoming,
-    account.outgoing,
-  );
-
   return {
     currency: account.currency,
-    balance: money(balance),
-    available: money(available),
+    balance: money(account.balance),
+    available: money(account.balance.minus(account.held)),
     transactions: incomingMapped
       .concat(outgoingMapped)
       .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),

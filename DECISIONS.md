@@ -166,12 +166,20 @@ Chosen:
 
 ## Nested data in GraphQL
 
-Chosen: _not decided yet_
+Chosen:
+* `user.name` is treated as possibly non-unique, error is thrown in case more than 1 found. I chose this way because task requires searching by name and nothing in data says that names are unique. Better to use unique usernames on data design level or change the query to search by `user.id`.
+* `user.accounts.transactions` show only `COMPLETED` transactions. I assumed that it is used to show user real money movements, so `FAILED` and `HELD` are excluded. Alternative is to change task schema and add `transactions.status` field and show all transactions.
+* `user.accounts.transactions.amount` is positive for incoming transactions and negative for outgoing. Chose this way because task schema only has `amount` and `createdAt` fields. Alternative is to change task schema and add `direction` field.
+* `user -> accounts -> transactions / monthlyStats` are loaded with single prisma `find` call, with and without transactions, which it turns into 4 SQL queries:
+```
+app-1  | prisma:query SELECT "public"."users"."id", "public"."users"."name" FROM "public"."users" WHERE "public"."users"."name" = $1 ORDER BY "public"."users"."id" ASC LIMIT $2 OFFSET $3
+app-1  | prisma:query SELECT "public"."accounts"."id", "public"."accounts"."currency", "public"."accounts"."balance", "public"."accounts"."held", "public"."accounts"."user_id" FROM "public"."accounts" WHERE "public"."accounts"."user_id" IN ($1) ORDER BY "public"."accounts"."id" ASC OFFSET $2
+app-1  | prisma:query SELECT "public"."transactions"."id", "public"."transactions"."amount", "public"."transactions"."created_at", "public"."transactions"."account_to", "public"."transactions"."account_from" FROM "public"."transactions" WHERE ("public"."transactions"."status" = CAST($1::text AS "public"."transaction_status") AND "public"."transactions"."account_from" IN ($2,$3,$4,$5)) OFFSET $6
+app-1  | prisma:query SELECT "public"."transactions"."id", "public"."transactions"."amount", "public"."transactions"."created_at", "public"."transactions"."account_from", "public"."transactions"."account_to" FROM "public"."transactions" WHERE ("public"."transactions"."status" = CAST($1::text AS "public"."transaction_status") AND "public"."transactions"."account_to" IN ($2,$3,$4,$5)) OFFSET $6
+```
 
-<!-- OWNER: how user -> accounts -> transactions / monthlyStats are loaded,
-and what queries hit the database for the README query (without
-transactions) -->
-
+* `monthlyStats` calculations are made inside API (`getGQLMonthlyStat` helper). The downside is that at scale (user with many accounts, each one with many transactions) we would load all historical transactions into API memory, it can hit memory limits. Chose this way because task query requires both `transactions` and `monthlyStats`. If in reality many user queries skip those 2 fields, then API should be reworked to not load transactions on each request. Better schema design would be to add required date range arguments for `transactions` and `monthlyStats`.
+Another option to consider is to use SQL query instead of `getGQLMonthlyStat` calculations in API. Downside of this one is that we need to load `accounts.transactions` anyway, so it would add 5th SQL query with aggregations.
 
 ## Database initialization
 

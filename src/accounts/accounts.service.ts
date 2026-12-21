@@ -1,9 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { GraphQLError } from 'graphql';
-import { Prisma } from '../generated/prisma/client.js';
+import { Account, Prisma } from '../generated/prisma/client.js';
 import { money, MONEY_REGEX } from '../common/money.js';
-import { getAccountFunds } from '../common/getAccountFunds.js';
 
 const getDecimalAmount = (amountStr: string) => {
   if (!MONEY_REGEX.test(amountStr)) {
@@ -23,80 +22,92 @@ const getDecimalAmount = (amountStr: string) => {
   return amount;
 };
 
-interface LockedAccount {
-  id: number;
-  currency: string;
-}
-
-// FOR KEY SHARE lock so that nobody can delete an account
-// while we deposit money to it.
-const lockAccountForDeposit = async (
-  dbTransaction: Prisma.TransactionClient,
-  accountId: number,
-): Promise<LockedAccount> => {
-  const rows = await dbTransaction.$queryRaw<
-    LockedAccount[]
-  >`SELECT id, currency FROM accounts WHERE id = ${accountId} FOR KEY SHARE`;
-  if (rows.length === 0) {
-    throw new GraphQLError(`Account ${accountId} not found`, {
-      extensions: { code: 'NOT_FOUND' },
-    });
-  }
-
-  return rows[0];
-};
-
-// We need to calculate available funds for account before withdrawing,
-// so everybody who can reduce available funds for account should wait.
-// FOR NO KEY UPDATE instead of FOR UPDATE to not block deposits.
-const lockAccountForWithdraw = async (
-  dbTransaction: Prisma.TransactionClient,
-  accountId: number,
-): Promise<LockedAccount> => {
-  const rows = await dbTransaction.$queryRaw<
-    LockedAccount[]
-  >`SELECT id, currency FROM accounts WHERE id = ${accountId} FOR NO KEY UPDATE`;
-  if (rows.length === 0) {
-    throw new GraphQLError(`Account ${accountId} not found`, {
-      extensions: { code: 'NOT_FOUND' },
-    });
-  }
-  return rows[0];
-};
-
-const assertAccountFunds = async (
+// Puts FOR NO KEY UPDATE lock
+const startAccountDeposit = async (
   dbTransaction: Prisma.TransactionClient,
   accountId: number,
   amount: Prisma.Decimal,
-) => {
-  const account = await dbTransaction.account.findUniqueOrThrow({
-    where: { id: accountId },
-    select: {
-      incoming: {
-        where: { status: 'COMPLETED' },
-        select: { amount: true, status: true },
-      },
-      outgoing: {
-        select: {
-          id: true,
-          amount: true,
-          status: true,
-          parentId: true,
-        },
-      },
-    },
-  });
+): Promise<void> => {
+  const accounts = await dbTransaction.$queryRaw<
+    Pick<Account, 'id'>[]
+  >`UPDATE accounts
+  SET balance = balance + ${amount}
+  WHERE id = ${accountId}
+  RETURNING id`;
 
-  const { available } = getAccountFunds(account.incoming, account.outgoing);
+  if (accounts.length === 0) {
+    throw new GraphQLError(`Account ${accountId} not found`, {
+      extensions: { code: 'NOT_FOUND' },
+    });
+  }
+};
 
-  if (available.lessThan(amount)) {
+// Puts FOR NO KEY UPDATE lock.
+// We need to calculate available funds for account before withdrawing,
+// so everybody who can reduce available funds for account should wait.
+const startAccountWithdraw = async (
+  dbTransaction: Prisma.TransactionClient,
+  accountId: number,
+  amount: Prisma.Decimal,
+): Promise<void> => {
+  const found = await dbTransaction.$queryRaw<
+    Pick<Account, 'id'>[]
+  >`UPDATE accounts
+  SET balance = balance - ${amount}
+  WHERE id = ${accountId} AND balance - held >= ${amount}
+  RETURNING id`;
+
+  if (found.length === 0) {
+    const accountExists = await dbTransaction.account.findFirst({
+      where: { id: accountId },
+      select: { id: true, balance: true, held: true },
+    });
+    if (!accountExists) {
+      throw new GraphQLError(`Account ${accountId} not found`, {
+        extensions: { code: 'NOT_FOUND' },
+      });
+    }
+
+    const available = accountExists.balance.minus(accountExists.held);
     throw new GraphQLError(
       `Account ${accountId} insufficient funds: available ${money(available)}, requested ${money(amount)}`,
       { extensions: { code: 'INSUFFICIENT_FUNDS' } },
     );
   }
+};
 
-  return account;
+// Puts FOR NO KEY UPDATE lock to both accounts,
+// "ORDER BY id" avoids deadlocks by locking lower id first.
+const lockAccountsForTransfer = async (
+  dbTransaction: Prisma.TransactionClient,
+  accountFromId: number,
+  accountToId: number,
+): Promise<void> => {
+  const found = await dbTransaction.$queryRaw<
+    Pick<Account, 'id' | 'currency'>[]
+  >`SELECT id, currency
+  FROM accounts WHERE id IN (${accountFromId}, ${accountToId})
+  ORDER BY id
+  FOR NO KEY UPDATE`;
+
+  const foundIds = found.map((account) => account.id);
+  if (!foundIds.includes(accountFromId)) {
+    throw new GraphQLError(`Account ${accountFromId} not found`, {
+      extensions: { code: 'NOT_FOUND' },
+    });
+  }
+  if (!foundIds.includes(accountToId)) {
+    throw new GraphQLError(`Account ${accountToId} not found`, {
+      extensions: { code: 'NOT_FOUND' },
+    });
+  }
+
+  if (found[0].currency !== found[1].currency) {
+    throw new GraphQLError(
+      `Different currencies: ${found[0].id} - ${found[0].currency}, ${found[1].id} - ${found[1].currency}`,
+      { extensions: { code: 'CURRENCY_MISMATCH' } },
+    );
+  }
 };
 
 @Injectable()
@@ -108,7 +119,7 @@ export class AccountsService {
 
     const transaction = await this.prisma.$transaction(
       async (dbTransaction) => {
-        await lockAccountForDeposit(dbTransaction, accountId);
+        await startAccountDeposit(dbTransaction, accountId, amount);
 
         return dbTransaction.transaction.create({
           data: {
@@ -132,8 +143,7 @@ export class AccountsService {
 
     const transaction = await this.prisma.$transaction(
       async (dbTransaction) => {
-        await lockAccountForWithdraw(dbTransaction, accountId);
-        await assertAccountFunds(dbTransaction, accountId, amount);
+        await startAccountWithdraw(dbTransaction, accountId, amount);
 
         return dbTransaction.transaction.create({
           data: {
@@ -160,9 +170,7 @@ export class AccountsService {
     if (accountFromId === accountToId) {
       throw new GraphQLError(
         `accountFromId and accountToId should be different`,
-        {
-          extensions: { code: 'BAD_USER_INPUT' },
-        },
+        { extensions: { code: 'BAD_USER_INPUT' } },
       );
     }
 
@@ -170,25 +178,13 @@ export class AccountsService {
 
     const transaction = await this.prisma.$transaction(
       async (dbTransaction) => {
-        const accountFrom = await lockAccountForWithdraw(
+        await lockAccountsForTransfer(
           dbTransaction,
           accountFromId,
-        );
-        const accountTo = await lockAccountForDeposit(
-          dbTransaction,
           accountToId,
         );
-
-        if (accountFrom.currency !== accountTo.currency) {
-          throw new GraphQLError(
-            `Different currencies: ${accountFromId} - ${accountFrom.currency}, ${accountToId} - ${accountTo.currency}`,
-            {
-              extensions: { code: 'CURRENCY_MISMATCH' },
-            },
-          );
-        }
-
-        await assertAccountFunds(dbTransaction, accountFromId, amount);
+        await startAccountWithdraw(dbTransaction, accountFromId, amount);
+        await startAccountDeposit(dbTransaction, accountToId, amount);
 
         return dbTransaction.transaction.create({
           data: {
